@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { db, users } from "@/db";
+import { attachSessionCookie } from "@/lib/mcp-session";
 
 export async function POST(request: Request) {
   try {
@@ -28,7 +29,12 @@ export async function POST(request: Request) {
 
     const { password: _password, ...userWithoutPassword } = user;
     void _password;
-    return NextResponse.json(userWithoutPassword);
+
+    // Cookie sesi server-side untuk alur OAuth MCP (repo lama hanya
+    // menyimpan user di localStorage, tidak bisa diverifikasi server).
+    const response = NextResponse.json(userWithoutPassword);
+    attachSessionCookie(response, user.id, request);
+    return response;
   } catch (error: unknown) {
     console.error("Login error:", error);
     const message = error instanceof Error ? error.message : "Unknown error";

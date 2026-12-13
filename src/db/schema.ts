@@ -69,8 +69,67 @@ export const financialReports = pgTable("FinancialReport", {
 
 export const usersRelations = relations(users, ({ many }) => ({
   reports: many(financialReports),
+  mcpTokens: many(mcpOAuthTokens),
 }));
 
+/**
+ * Token OAuth untuk MCP Server (prefix mcp_).
+ * Satu baris = satu sesi otorisasi:
+ * - saat authorize  -> code + codeChallenge terisi
+ * - setelah tukar   -> code = null, accessToken + refreshToken terisi
+ */
+export const mcpOAuthTokens = pgTable("mcp_oauth_tokens", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  userId: text("userId")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  code: text("code").unique(),
+  accessToken: text("access_token").unique(),
+  refreshToken: text("refresh_token").unique(),
+  codeChallenge: text("code_challenge"),
+  codeChallengeMethod: text("code_challenge_method"),
+  clientId: text("client_id").default("mcp-default-client"),
+  redirectUri: text("redirect_uri"),
+  expiresAt: timestamp("expires_at", { mode: "date", precision: 3 }),
+  createdAt: timestamp("created_at", { mode: "date", precision: 3 })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { mode: "date", precision: 3 })
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+});
+/**
+ * Client OAuth yang terdaftar lewat Dynamic Client Registration.
+ * Dipakai untuk memvalidasi redirect_uri (mencegah open redirect).
+ */
+export const mcpOAuthClients = pgTable("mcp_oauth_clients", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  clientId: text("client_id").notNull().unique(),
+  /** JSON array dari redirect_uri yang didaftarkan client. */
+  redirectUris: text("redirect_uris").notNull().default("[]"),
+  clientName: text("client_name"),
+  createdAt: timestamp("created_at", { mode: "date", precision: 3 })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { mode: "date", precision: 3 })
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+});
+export const mcpOAuthTokensRelations = relations(
+  mcpOAuthTokens,
+  ({ one }) => ({
+    user: one(users, {
+      fields: [mcpOAuthTokens.userId],
+      references: [users.id],
+    }),
+  }),
+);
 export const financialReportsRelations = relations(
   financialReports,
   ({ one }) => ({
