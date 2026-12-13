@@ -25,6 +25,14 @@ const REQUIRED_PARAMS = [
  * Validasi redirect_uri: harus cocok dengan yang didaftarkan client.
  * Mencegah open redirect ke domain penyerang.
  */
+/**
+ * Validasi redirect_uri:
+ * - harus sama persis dengan yang terdaftar, ATAU
+ * - native client (loopback) dengan port berbeda, mis. Inspector memakai
+ *   http://127.0.0.1:6276/oauth/callback dan port bisa berubah.
+ *
+ * Mencegah open redirect ke origin penyerang.
+ */
 async function isRegisteredRedirect(
   clientId: string,
   redirectUri: string,
@@ -41,11 +49,39 @@ async function isRegisteredRedirect(
   const registered = rows[0]?.redirectUris;
   if (!registered) return false;
 
+  let list: string[];
   try {
-    const list = JSON.parse(registered) as string[];
-    return Array.isArray(list) && list.includes(redirectUri);
+    list = JSON.parse(registered) as string[];
   } catch {
     return false;
+  }
+  if (!Array.isArray(list)) return false;
+  if (list.includes(redirectUri)) return true;
+
+  // Loopback native client: host sama, port boleh berbeda.
+  const target = safeParseUrl(redirectUri);
+  if (!target) return false;
+
+  return list.some((entry) => {
+    const known = safeParseUrl(entry);
+    if (!known) return false;
+    const targetIsLoopback = target.hostname === "127.0.0.1" || target.hostname === "localhost";
+    const knownIsLoopback = known.hostname === "127.0.0.1" || known.hostname === "localhost";
+    return (
+      targetIsLoopback &&
+      knownIsLoopback &&
+      target.hostname === known.hostname &&
+      target.pathname === known.pathname
+    );
+  });
+}
+
+/** Parse URL tanpa melempar error. */
+function safeParseUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
   }
 }
 
